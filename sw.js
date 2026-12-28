@@ -1,12 +1,15 @@
 // Service worker: caches the game so it works offline once installed.
-// Bump CACHE (and the ?v= numbers in index.html) when you change any files.
-const CACHE = "mountain-slide-v7";
+// Bump CACHE (and the ?v= numbers in index.html and below) when you change any files.
+const CACHE = "mountain-slide-v8";
+
+importScripts("./src/bonus.js?v=8"); // for hasOwnPack
 
 const FILES = [
   "./",
   "./index.html",
   "./manifest.json",
   "./src/style.css",
+  "./src/bonus.js",
   "./src/game.js",
   "./assets/levels.dat",
   "./assets/pictures/tetons.jpg",
@@ -29,7 +32,13 @@ const FILES = [
 
 self.addEventListener("install", e => {
   // cache: "reload" skips the browser's short-term copy so the newest files are saved.
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: "reload" })))));
+  e.waitUntil((async () => {
+    // A device with its own copy of the bonus pack no longer needs the original.
+    const own = await hasOwnPack().catch(() => false);
+    const files = FILES.filter(f => !own || f !== "./" + PACK_URL);
+    const cache = await caches.open(CACHE);
+    await cache.addAll(files.map(f => new Request(f, { cache: "reload" })));
+  })());
   self.skipWaiting();
 });
 

@@ -826,48 +826,7 @@ els.listClear.addEventListener("click", () => {
 els.listModal.addEventListener("click", e => { if (e.target === els.listModal) closeScoreList(); });
 
 /* ---------- bonus pack ---------- */
-// assets/levels.dat is an encrypted bonus pack. A name entered in the high score
-// box is tried as its key; only the right one opens it.
-
-const PACK_URL = "assets/levels.dat";
-const PACK_ROUNDS = 600000;
-
-async function openPack(name) {
-  const key = name.toLowerCase().replace(/\s+/g, "");
-  if (key.length < 8 || !window.crypto || !crypto.subtle || typeof DecompressionStream === "undefined") return null;
-  try {
-    const res = await fetch(PACK_URL);
-    if (!res.ok) return null;
-    const buf = new Uint8Array(await res.arrayBuffer());
-    const n = buf.length;
-    if (n < 100 || String.fromCharCode(...buf.subarray(0, 4)) !== "WJG1") return null;
-
-    const salt = buf.slice(4, 20), iv = buf.slice(20, 36), tag = buf.slice(n - 32);
-    const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(key), "PBKDF2", false, ["deriveBits"]);
-    const bits = new Uint8Array(await crypto.subtle.deriveBits(
-      { name: "PBKDF2", salt, iterations: PACK_ROUNDS, hash: "SHA-256" }, base, 512));
-
-    const macKey = await crypto.subtle.importKey("raw", bits.slice(32), { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
-    if (!(await crypto.subtle.verify("HMAC", macKey, tag, buf.subarray(0, n - 32)))) return null;
-
-    const aesKey = await crypto.subtle.importKey("raw", bits.slice(0, 32), { name: "AES-CBC" }, false, ["decrypt"]);
-    const plain = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-CBC", iv }, aesKey, buf.subarray(36, n - 32)));
-    const unzip = async bytes =>
-      JSON.parse(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).text());
-    // Version 2 ("WJP2"): a small table, then separately compressed parts, so each
-    // extra part is only unpacked when it is needed (keeps memory low on phones).
-    if (String.fromCharCode(...plain.subarray(0, 4)) !== "WJP2") return await unzip(plain);
-    const headLen = new DataView(plain.buffer, plain.byteOffset + 4, 4).getUint32(0, true);
-    const head = JSON.parse(new TextDecoder().decode(plain.subarray(8, 8 + headLen)));
-    const part = ([start, len]) => plain.subarray(8 + headLen + start, 8 + headLen + start + len);
-    const pack = await unzip(part(head.core));
-    pack.langs = Object.keys(head.langs);
-    pack.loadLang = code => (head.langs[code] ? unzip(part(head.langs[code])) : Promise.resolve(null));
-    return pack;
-  } catch (e) {
-    return null;
-  }
-}
+// Opening it, and the player's own name for it, are in bonus.js.
 
 function showPack(pack) {
   inPack = true; // never reload for an update while the bonus pack is open
@@ -894,13 +853,22 @@ els.scoreForm.addEventListener("submit", async e => {
   const saveBtn = els.scoreForm.querySelector('button[type="submit"]');
   saveBtn.disabled = true;
   saveBtn.textContent = t("saving");
-  const pack = await openPack(name);
+  const opened = await openPack(name);
   saveBtn.disabled = false;
   saveBtn.textContent = t("save");
 
+  if (opened) {
+    inPack = true; // no reload for an update while the popup below is open
+    closeScoreModal();
+    const words = { save: t("save"), saving: t("saving"), cancel: t("cancel") };
+    const pack = opened.pack || await askOwnName(opened, lang, words);
+    if (pack) showPack(pack);
+    else inPack = false; // cancelled: back to the game, nothing opened
+    return;
+  }
+
   els.scoreBtn.hidden = true; // one entry per game
   closeScoreModal();
-  if (pack) { showPack(pack); return; }
 
   game.entry.name = name; // the game was already saved when it was won
   saveHighScore(game.entry);

@@ -201,6 +201,7 @@ button.secondary { background: #6f7b8c; }
 .modal-box h2 { margin: 0; color: var(--warm); }
 .modal-box p { margin: 0; }
 .modal-box label { font-weight: 600; }
+.modal-box .form-error { color: #b3261e; font-weight: 600; }
 .modal-box input {
   width: 100%;
   font: inherit;
